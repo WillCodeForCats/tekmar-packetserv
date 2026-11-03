@@ -41,17 +41,24 @@ jobs:
 
       - name: Normalize app information
         id: normalize
+        env:
+          INFO_IMAGE: ${{ steps.info.outputs.image }}
+          INFO_VERSION: ${{ steps.info.outputs.version }}
+          INFO_NAME: ${{ steps.info.outputs.name }}
+          INFO_DESCRIPTION: ${{ steps.info.outputs.description }}
+          INFO_URL: ${{ steps.info.outputs.url }}
         run: |
-          image=${{ steps.info.outputs.image }}
+          # The info helper emits JSON-encoded values; decode them with jq
+          image=$(jq -r . <<< "${INFO_IMAGE}")
           echo "image_name=${image##*/}" >> "$GITHUB_OUTPUT"
           echo "registry_prefix=${image%/*}" >> "$GITHUB_OUTPUT"
-          version=${{ steps.info.outputs.version }}
+          version=$(jq -r . <<< "${INFO_VERSION}")
           echo "version=${version}" >> "$GITHUB_OUTPUT"
-          name=${{ steps.info.outputs.name }}
+          name=$(jq -r . <<< "${INFO_NAME}")
           echo "name=${name}" >> "$GITHUB_OUTPUT"
-          description=${{ steps.info.outputs.description }}
+          description=$(jq -r . <<< "${INFO_DESCRIPTION}")
           echo "description=${description}" >> "$GITHUB_OUTPUT"
-          url=${{ steps.info.outputs.url }}
+          url=$(jq -r . <<< "${INFO_URL}")
           if [[ -n "$url" && "$url" != "null" ]]; then
             echo "url=${url}" >> "$GITHUB_OUTPUT"
           fi
