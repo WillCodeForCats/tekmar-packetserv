@@ -27,7 +27,7 @@ jobs:
 
       - name: 🔍 Find app directories
         id: addons
-        uses: home-assistant/actions/helpers/find-addons@86d4564712fa02543c808e3a693dd04f9d3f8361 # master
+        uses: home-assistant/actions/helpers/find-addons@07f46fd2e19967768b5fd3000f91f857452b767c # 2026.11.0
 
   lint:
     name: Lint app ${{ matrix.path }}
@@ -43,6 +43,6 @@ jobs:
           persist-credentials: false
 
       - name: 🚀 Run Home Assistant App Lint
-        uses: frenck/action-addon-linter@b9cfd1bc62ba60d2c4fc96317b5f7ada5923f4a7 # v2.21
+        uses: frenck/action-addon-linter@b9cfd1bc62ba60d2c4fc96317b5f7ada5923f4a7 # v2.21.1
         with:
           path: "./${{ matrix.path }}"
