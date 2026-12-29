@@ -24,6 +24,8 @@ jobs:
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Get changed files
         id: changed_files
@@ -43,7 +45,9 @@ jobs:
 
           # If the workflow file itself changed, rebuild all apps
           if [[ "${CHANGED_FILES}" =~ \.github/workflows/(builder|build-app)\.yaml ]]; then
-            changed_apps=(${APPS})
+            for app in ${APPS}; do
+              changed_apps+=("${app}")
+            done
           else
             for app in ${APPS}; do
               for file in ${MONITORED_FILES}; do
@@ -74,8 +78,7 @@ jobs:
       fail-fast: false
       matrix:
         app: ${{ fromJSON(needs.init.outputs.changed_apps) }}
-    uses: ./.github/workflows/build-app.yaml
+    uses: ./.github/workflows/build-app.yaml # zizmor: ignore[self-repository] actionlint does not support $/ yet
     with:
       app: ${{ matrix.app }}
       publish: ${{ github.event_name == 'push' }}
-    secrets: inherit
