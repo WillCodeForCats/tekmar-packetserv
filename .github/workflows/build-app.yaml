@@ -7,7 +7,13 @@ on:
         required: true
         type: string
       publish:
+        description: "Publish the app if its version is not in the registry yet"
         required: true
+        type: boolean
+      force:
+        description: "With publish, also overwrite a version that already exists"
+        required: false
+        default: false
         type: boolean
 
 permissions:
@@ -18,6 +24,9 @@ jobs:
     name: Prepare
     if: github.repository == 'WillCodeForCats/tekmar-packetserv'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
     outputs:
       architectures: ${{ steps.info.outputs.architectures }}
       build_matrix: ${{ steps.matrix.outputs.matrix }}
@@ -27,6 +36,7 @@ jobs:
       url: ${{ steps.normalize.outputs.url }}
       registry_prefix: ${{ steps.normalize.outputs.registry_prefix }}
       version: ${{ steps.normalize.outputs.version }}
+      publish: ${{ steps.release.outputs.publish }}
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -62,6 +72,57 @@ jobs:
           if [[ -n "$url" && "$url" != "null" ]]; then
             echo "url=${url}" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Check release status
+        id: release
+        env:
+          APP: ${{ inputs.app }}
+          PUBLISH: ${{ inputs.publish }}
+          FORCE: ${{ inputs.force }}
+          IMAGE: ${{ steps.normalize.outputs.registry_prefix }}/${{ steps.normalize.outputs.image_name }}
+          VERSION: ${{ steps.normalize.outputs.version }}
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [[ "${IMAGE}" != ghcr.io/* ]]; then
+            echo "::error::Expected a ghcr.io image, got ${IMAGE}"
+            exit 1
+          fi
+          repository="${IMAGE#ghcr.io/}"
+
+          token=$(curl -fsS --retry 3 -u "${GHCR_USER}:${GHCR_TOKEN}" \
+            "https://ghcr.io/token?service=ghcr.io&scope=repository:${repository}:pull" | jq -r .token)
+          status=$(curl -sS --retry 3 -o /dev/null -w '%{http_code}' --head \
+            -H "Authorization: Bearer ${token}" \
+            -H "Accept: application/vnd.oci.image.index.v1+json" \
+            -H "Accept: application/vnd.docker.distribution.manifest.list.v2+json" \
+            -H "Accept: application/vnd.oci.image.manifest.v1+json" \
+            -H "Accept: application/vnd.docker.distribution.manifest.v2+json" \
+            "https://ghcr.io/v2/${repository}/manifests/${VERSION}")
+
+          # Only a definite "not found" counts as a new version, so that a
+          # registry error can never cause a published version to be overwritten
+          case "${status}" in
+            200) new_version=false ;;
+            404) new_version=true ;;
+            *)
+              echo "::error::Could not check ${IMAGE}:${VERSION} (HTTP ${status})"
+              exit 1
+              ;;
+          esac
+
+          if [[ "${new_version}" == "true" ]] &&
+            ! tr -d '\r' < "${APP}/CHANGELOG.md" | grep -Fx "## ${VERSION}" > /dev/null; then
+            echo "::error file=${APP}/CHANGELOG.md::Version ${VERSION} has no '## ${VERSION}' entry"
+            exit 1
+          fi
+
+          publish=false
+          if [[ "${PUBLISH}" == "true" && ("${new_version}" == "true" || "${FORCE}" == "true") ]]; then
+            publish=true
+          fi
+          echo "publish=${publish}" >> "$GITHUB_OUTPUT"
+          echo "::notice::${IMAGE}:${VERSION} new version: ${new_version}, publishing: ${publish}"
 
       - name: Prepare build matrix
         id: matrix
@@ -103,13 +164,13 @@ jobs:
             io.hass.name=${{ needs.prepare.outputs.name }}
             io.hass.description=${{ needs.prepare.outputs.description }}
             ${{ needs.prepare.outputs.url && format('io.hass.url={0}', needs.prepare.outputs.url) || '' }}
-          push: ${{ inputs.publish }}
+          push: ${{ needs.prepare.outputs.publish == 'true' }}
           version: ${{ needs.prepare.outputs.version }}
 
   manifest:
     name: Publish multi-arch manifest
     needs: [prepare, build]
-    if: inputs.publish
+    if: needs.prepare.outputs.publish == 'true'
     runs-on: ubuntu-latest
     permissions:
       id-token: write

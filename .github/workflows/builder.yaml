@@ -10,6 +10,12 @@ on:
   push:
     branches:
       - main
+  workflow_dispatch:
+    inputs:
+      force_publish:
+        description: "Publish even if this version already exists (overwrites it, main only)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -29,6 +35,7 @@ jobs:
 
       - name: Get changed files
         id: changed_files
+        if: github.event_name != 'workflow_dispatch'
         uses: tj-actions/changed-files@24d32ffd492484c1d75e0c0b894501ddb9d30d62 # v47.0.0
 
       - name: Find app directories
@@ -39,12 +46,13 @@ jobs:
         id: filter
         env:
           APPS: ${{ steps.apps.outputs.addons }}
+          EVENT_NAME: ${{ github.event_name }}
           CHANGED_FILES: ${{ steps.changed_files.outputs.all_changed_files }}
         run: |
           changed_apps=()
 
-          # If the workflow file itself changed, rebuild all apps
-          if [[ "${CHANGED_FILES}" =~ \.github/workflows/(builder|build-app)\.yaml ]]; then
+          # On a manual run, or if the workflow file itself changed, rebuild all apps
+          if [[ "${EVENT_NAME}" == "workflow_dispatch" || "${CHANGED_FILES}" =~ \.github/workflows/(builder|build-app)\.yaml ]]; then
             for app in ${APPS}; do
               changed_apps+=("${app}")
             done
@@ -81,4 +89,6 @@ jobs:
     uses: ./.github/workflows/build-app.yaml # zizmor: ignore[self-repository] actionlint does not support $/ yet
     with:
       app: ${{ matrix.app }}
-      publish: ${{ github.event_name == 'push' }}
+      # Only publishes if the version in the app config is not in the registry yet
+      publish: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+      force: ${{ inputs.force_publish == true }}
